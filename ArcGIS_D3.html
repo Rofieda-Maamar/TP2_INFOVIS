@@ -210,9 +210,53 @@
       stroke-width: 3px;
     }
 
-    /* Pie chart (Task 3) */
-    .pie-panel {
-      grid-column: 1 / -1;
+    /* Pie and bubble charts share the row below the map and main bar chart. */
+    .pie-panel,
+    .bubble-panel {
+      grid-column: auto;
+    }
+
+    #bubbleChart {
+      padding: 4px 12px 16px;
+    }
+
+    #bubbleChart svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .bubble {
+      cursor: pointer;
+      stroke: #ffffff;
+      stroke-width: 1.5px;
+      opacity: 0.82;
+      transition: opacity 150ms ease;
+    }
+
+    .bubble:hover {
+      opacity: 1;
+      stroke: #344054;
+      stroke-width: 2px;
+    }
+
+    .bubble.selected {
+      stroke: #111111;
+      stroke-width: 3px;
+      opacity: 1;
+    }
+
+    .bubble-label {
+      fill: #344054;
+      font-size: 10px;
+      font-weight: bold;
+    }
+
+    @media (max-width: 850px) {
+      .pie-panel,
+      .bubble-panel {
+        grid-column: 1 / -1;
+      }
     }
 
     #pieChart {
@@ -379,6 +423,15 @@
       </div>
       <div id="pieChart"></div>
       <p class="selection-info pie-info">Selected wilaya: none</p>
+    </section>
+
+    <section class="panel bubble-panel">
+      <div class="panel-heading">
+        <h2>Wilayas: population and unemployment</h2>
+        <p>Each bubble represents a wilaya. Bubble size shows population; vertical position shows unemployment. Click a bubble to select the wilaya.</p>
+      </div>
+      <div id="bubbleChart"></div>
+      <p class="selection-info bubble-info">Selected wilaya: none</p>
     </section>
   </main>
 
@@ -743,6 +796,85 @@
       .text(d => `${d.wilaya} (${d.population} M)`);  // refreshed in updatePie()
 
     // =========================================================
+    // 5c. BUBBLE CHART
+    // X position = wilaya, Y position = unemployment,
+    // bubble size = population. Clicking a bubble selects the wilaya.
+    // =========================================================
+
+    const bubbleWidth = 600;
+    const bubbleHeight = 340;
+    const bubbleMargin = { top: 20, right: 25, bottom: 85, left: 55 };
+    const bubbleInnerWidth = bubbleWidth - bubbleMargin.left - bubbleMargin.right;
+    const bubbleInnerHeight = bubbleHeight - bubbleMargin.top - bubbleMargin.bottom;
+
+    const bubbleSvg = d3.select("#bubbleChart")
+      .append("svg")
+      .attr("viewBox", `0 0 ${bubbleWidth} ${bubbleHeight}`)
+      .attr("role", "img")
+      .attr("aria-label", "Bubble chart showing population and unemployment by wilaya");
+
+    const bubbleGroup = bubbleSvg.append("g")
+      .attr("transform", `translate(${bubbleMargin.left},${bubbleMargin.top})`);
+
+    const bubbleX = d3.scalePoint()
+      .domain(data.map(d => d.wilaya))
+      .range([0, bubbleInnerWidth])
+      .padding(0.6);
+
+    const bubbleY = d3.scaleLinear()
+      .domain([0, d3.max(data, d => d.unemployment) * 1.2])
+      .nice()
+      .range([bubbleInnerHeight, 0]);
+
+    const bubbleRadius = d3.scaleSqrt()
+      .domain(d3.extent(data, d => d.population))
+      .range([9, 25]);
+
+    bubbleGroup.append("g")
+      .attr("class", "axis")
+      .attr("transform", `translate(0,${bubbleInnerHeight})`)
+      .call(d3.axisBottom(bubbleX))
+      .selectAll("text")
+      .attr("transform", "rotate(-40)")
+      .style("text-anchor", "end")
+      .attr("dx", "-0.6em")
+      .attr("dy", "0.2em");
+
+    bubbleGroup.append("g")
+      .attr("class", "axis")
+      .call(d3.axisLeft(bubbleY).ticks(6));
+
+    bubbleGroup.append("text")
+      .attr("class", "axis-label")
+      .attr("transform", "rotate(-90)")
+      .attr("x", -bubbleInnerHeight / 2)
+      .attr("y", -40)
+      .attr("text-anchor", "middle")
+      .text("Unemployment (%)");
+
+    bubbleGroup.append("text")
+      .attr("class", "axis-label")
+      .attr("x", bubbleInnerWidth / 2)
+      .attr("y", bubbleInnerHeight + 75)
+      .attr("text-anchor", "middle")
+      .text("Wilaya");
+
+    const bubbles = bubbleGroup.selectAll(".bubble")
+      .data(data)
+      .join("circle")
+      .attr("class", "bubble")
+      .attr("cx", d => bubbleX(d.wilaya))
+      .attr("cy", d => bubbleY(d.unemployment))
+      .attr("r", d => bubbleRadius(d.population))
+      .attr("fill", d => color(d.wilaya))
+      .on("click", function (event, d) {
+        selectWilaya(d.wilaya, true);
+      });
+
+    bubbles.append("title")
+      .text(d => `${d.wilaya}\nPopulation: ${d.population} million\nUnemployment: ${d.unemployment}%`);
+
+    // =========================================================
     // 5c. TWO-BAR CHART INSIDE THE MAP TOOLTIP
     // Each selected wilaya is shown with exactly two bars:
     // population (millions) and unemployment (%).
@@ -981,6 +1113,7 @@
         .attr("transform", labelTransform);
 
       legendItems.classed("selected", d => d.wilaya === selectedWilaya);
+      bubbles.classed("selected", d => d.wilaya === selectedWilaya);
 
       // Highlight the selected point on the ArcGIS map.
       data.forEach(function (d) {
