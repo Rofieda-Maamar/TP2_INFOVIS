@@ -137,6 +137,63 @@
       stroke-width: 3px;
     }
 
+    /* Pie chart (Task 3) */
+    .pie-panel {
+      grid-column: 1 / -1;
+    }
+
+    #pieChart {
+      padding: 4px 12px 16px;
+    }
+
+    #pieChart svg {
+      display: block;
+      width: 100%;
+      max-width: 640px;
+      height: auto;
+      margin: 0 auto;
+    }
+
+    .slice {
+      cursor: pointer;
+      stroke: #ffffff;
+      stroke-width: 2px;
+      transition: opacity 150ms ease;
+    }
+
+    .slice:hover {
+      opacity: 0.8;
+    }
+
+    .slice.selected {
+      stroke: #111111;
+      stroke-width: 3px;
+    }
+
+    .slice-label {
+      fill: #ffffff;
+      font-size: 11px;
+      font-weight: bold;
+      text-anchor: middle;
+      pointer-events: none;
+      paint-order: stroke;
+      stroke: rgba(0, 0, 0, 0.45);
+      stroke-width: 2px;
+    }
+
+    .legend-item {
+      cursor: pointer;
+    }
+
+    .legend-item text {
+      fill: #344054;
+      font-size: 12px;
+    }
+
+    .legend-item.selected text {
+      font-weight: bold;
+    }
+
     .axis path,
     .axis line {
       stroke: #98a2b3;
@@ -225,6 +282,14 @@
       </div>
       <div id="chart"></div>
       <p id="selectionInfo" class="selection-info">Selected wilaya: none</p>
+    </section>
+
+    <section class="panel pie-panel">
+      <div class="panel-heading">
+        <h2>Population distribution</h2>
+        <p>Share of the total population of the wilayas. Click a slice to select a wilaya.</p>
+      </div>
+      <div id="pieChart"></div>
     </section>
   </main>
 
@@ -425,6 +490,87 @@
       });
 
     // =========================================================
+    // 5b. CREATE THE D3.JS PIE CHART (Task 3)
+    // The pie always shows the population distribution.
+    // =========================================================
+
+    const pieWidth = 600;
+    const pieHeight = 340;
+    const pieRadius = 140;
+
+    const pieSvg = d3.select("#pieChart")
+      .append("svg")
+      .attr("viewBox", `0 0 ${pieWidth} ${pieHeight}`)
+      .attr("role", "img")
+      .attr("aria-label", "Population distribution by wilaya");
+
+    const pieGroup = pieSvg.append("g")
+      .attr("transform", `translate(${pieHeight / 2},${pieHeight / 2})`);
+
+    // d3.pie() computes the start/end angle of each slice.
+    const pie = d3.pie()
+      .sort(null)                    // keep the order of the data array
+      .value(d => d.population);
+
+    // d3.arc() turns those angles into SVG path strings.
+    const arc = d3.arc()
+      .innerRadius(0)
+      .outerRadius(pieRadius);
+
+    const pieData = pie(data);
+    const totalPopulation = d3.sum(data, d => d.population);
+
+    const pieSlices = pieGroup.selectAll(".slice")
+      .data(pieData)
+      .join("path")
+      .attr("class", "slice")
+      .attr("d", arc)
+      .attr("fill", d => color(d.data.wilaya))
+      .on("click", function (event, d) {
+        selectWilaya(d.data.wilaya);
+      });
+
+    // Tooltip shown by the browser on hover.
+    pieSlices.append("title")
+      .text(d => {
+        const percent = (d.data.population / totalPopulation * 100).toFixed(1);
+        return `${d.data.wilaya}: ${d.data.population} million (${percent}%)`;
+      });
+
+    // Percentage labels (only on slices big enough to hold them).
+    pieGroup.selectAll(".slice-label")
+      .data(pieData.filter(d => d.data.population / totalPopulation >= 0.05))
+      .join("text")
+      .attr("class", "slice-label")
+      .attr("transform", d => `translate(${arc.centroid(d)})`)
+      .attr("dy", "0.35em")
+      .text(d => (d.data.population / totalPopulation * 100).toFixed(0) + "%");
+
+    // Legend (clickable too).
+    const legend = pieSvg.append("g")
+      .attr("transform", `translate(${pieHeight + 40},${(pieHeight - data.length * 24) / 2})`);
+
+    const legendItems = legend.selectAll(".legend-item")
+      .data(data)
+      .join("g")
+      .attr("class", "legend-item")
+      .attr("transform", (d, i) => `translate(0,${i * 24})`)
+      .on("click", function (event, d) {
+        selectWilaya(d.wilaya);
+      });
+
+    legendItems.append("rect")
+      .attr("width", 14)
+      .attr("height", 14)
+      .attr("rx", 3)
+      .attr("fill", d => color(d.wilaya));
+
+    legendItems.append("text")
+      .attr("x", 22)
+      .attr("y", 11)
+      .text(d => `${d.wilaya} (${d.population} M)`);
+
+    // =========================================================
     // 6. UPDATE THE CHART WHEN THE INDICATOR CHANGES
     // =========================================================
 
@@ -487,6 +633,24 @@
     function updateSelection() {
       // Highlight the selected bar in the D3 chart.
       bars.classed("selected", d => d.wilaya === selectedWilaya);
+
+      // Highlight the selected pie slice: dark outline + pulled out a little.
+      pieSlices
+        .classed("selected", d => d.data.wilaya === selectedWilaya)
+        .filter(d => d.data.wilaya === selectedWilaya)
+        .raise();
+
+      pieSlices
+        .transition()
+        .duration(200)
+        .attr("transform", function (d) {
+          if (d.data.wilaya !== selectedWilaya) return "translate(0,0)";
+          const [x, y] = arc.centroid(d);
+          const length = Math.hypot(x, y) || 1;
+          return `translate(${x / length * 12},${y / length * 12})`;
+        });
+
+      legendItems.classed("selected", d => d.wilaya === selectedWilaya);
 
       // Highlight the selected point on the ArcGIS map.
       data.forEach(function (d) {
