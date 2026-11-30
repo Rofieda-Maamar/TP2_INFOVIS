@@ -1,0 +1,511 @@
+%<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Algerian Wilayas Dashboard | ArcGIS + D3.js</title>
+
+  <!-- ArcGIS Maps SDK CSS -->
+  <link rel="stylesheet"
+        href="https://js.arcgis.com/5.2/@arcgis/core/assets/esri/themes/light/main.css">
+
+  <!-- D3.js (loaded directly from CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #1d2939;
+      background: #f3f6fa;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 22px 28px;
+      background: #ffffff;
+      border-bottom: 1px solid #dce3eb;
+    }
+
+    .eyebrow {
+      margin: 0 0 6px;
+      color: #087e8b;
+      font-size: 11px;
+      font-weight: bold;
+      letter-spacing: 1.3px;
+    }
+
+    h1 {
+      margin: 0;
+      color: #173b5e;
+      font-size: clamp(22px, 3vw, 30px);
+    }
+
+    .subtitle {
+      margin: 7px 0 0;
+      color: #667085;
+      font-size: 14px;
+    }
+
+    .control {
+      display: grid;
+      gap: 6px;
+      min-width: 215px;
+      color: #344054;
+      font-size: 13px;
+      font-weight: bold;
+    }
+
+    select {
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      background: white;
+      color: #1d2939;
+      font: inherit;
+    }
+
+    .dashboard {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      gap: 18px;
+      padding: 20px;
+    }
+
+    .panel {
+      min-width: 0;
+      overflow: hidden;
+      border: 1px solid #e1e7ef;
+      border-radius: 12px;
+      background: white;
+      box-shadow: 0 2px 8px rgba(16, 24, 40, 0.04);
+    }
+
+    .panel-heading {
+      padding: 16px 18px 8px;
+    }
+
+    .panel-heading h2 {
+      margin: 0;
+      color: #173b5e;
+      font-size: 18px;
+    }
+
+    .panel-heading p {
+      margin: 5px 0 0;
+      color: #667085;
+      font-size: 12px;
+    }
+
+    #viewDiv {
+      width: 100%;
+      height: 540px;
+    }
+
+    #chart {
+      padding: 4px 12px 0;
+    }
+
+    #chart svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .bar {
+      fill: #4c91c6;
+      cursor: pointer;
+      transition: fill 150ms ease;
+    }
+
+    .bar:hover {
+      fill: #236b9a;
+    }
+
+    .bar.selected {
+      fill: #e07a3f;
+    }
+
+    .axis path,
+    .axis line {
+      stroke: #98a2b3;
+    }
+
+    .axis text {
+      fill: #475467;
+      font-size: 10px;
+    }
+
+    .axis-label {
+      fill: #344054;
+      font-size: 11px;
+      font-weight: bold;
+    }
+
+    .selection-info {
+      margin: 0 18px 18px;
+      padding: 10px 12px;
+      border-radius: 7px;
+      background: #f1f6fb;
+      color: #344054;
+      font-size: 13px;
+    }
+
+    footer {
+      padding: 0 22px 20px;
+      color: #667085;
+      font-size: 11px;
+      text-align: center;
+    }
+
+    @media (max-width: 850px) {
+      .page-header {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .control {
+        max-width: 320px;
+      }
+
+      .dashboard {
+        grid-template-columns: 1fr;
+      }
+
+      #viewDiv {
+        height: 420px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">GEOGRAPHIC DATA VISUALIZATION</p>
+      <h1>Algerian Wilayas Dashboard</h1>
+      <p class="subtitle">
+        An interactive map and chart using ArcGIS Maps SDK and D3.js
+      </p>
+    </div>
+
+    <label class="control" for="metricSelect">
+      <span>Choose an indicator</span>
+      <select id="metricSelect">
+        <option value="population">Population (millions)</option>
+        <option value="unemployment">Unemployment (%)</option>
+      </select>
+    </label>
+  </header>
+
+  <main class="dashboard">
+    <section class="panel">
+      <div class="panel-heading">
+        <h2>Interactive map</h2>
+        <p>Click a marker to select a wilaya.</p>
+      </div>
+      <div id="viewDiv"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <h2 id="chartTitle">Population by wilaya</h2>
+        <p>Click a bar to zoom to the corresponding wilaya.</p>
+      </div>
+      <div id="chart"></div>
+      <p id="selectionInfo" class="selection-info">Selected wilaya: none</p>
+    </section>
+  </main>
+
+  <footer>
+    Teaching dataset only. Population and unemployment values are illustrative,
+    not official statistics. Coordinates are approximate city-centre locations.
+  </footer>
+
+  <!-- Application JavaScript -->
+  <script type="module">
+    // =========================================================
+    // 1. IMPORT ARCGIS MODULES DIRECTLY FROM THE ARCGIS CDN
+    // =========================================================
+
+    import EsriMap from "https://js.arcgis.com/5.2/@arcgis/core/Map.js";
+    import MapView from "https://js.arcgis.com/5.2/@arcgis/core/views/MapView.js";
+    import GraphicsLayer from "https://js.arcgis.com/5.2/@arcgis/core/layers/GraphicsLayer.js";
+    import Graphic from "https://js.arcgis.com/5.2/@arcgis/core/Graphic.js";
+    import Point from "https://js.arcgis.com/5.2/@arcgis/core/geometry/Point.js";
+    import SimpleMarkerSymbol from "https://js.arcgis.com/5.2/@arcgis/core/symbols/SimpleMarkerSymbol.js";
+
+    // D3.js was loaded above as a normal CDN script.
+    const d3 = window.d3;
+
+    // =========================================================
+    // 2. DATA
+    // The values are illustrative teaching data, not official
+    // Algerian demographic or employment statistics.
+    // =========================================================
+
+    const data = [
+      { wilaya: "Algiers",     longitude:  3.0588, latitude: 36.7538, population: 3.00, unemployment: 11.0 },
+      { wilaya: "Oran",        longitude: -0.6417, latitude: 35.6971, population: 1.60, unemployment: 12.5 },
+      { wilaya: "Constantine", longitude:  6.6147, latitude: 36.3650, population: 0.95, unemployment: 13.0 },
+      { wilaya: "Annaba",      longitude:  7.7667, latitude: 36.9000, population: 0.65, unemployment: 10.5 },
+      { wilaya: "Tlemcen",     longitude: -1.3167, latitude: 34.8828, population: 0.75, unemployment: 14.0 },
+      { wilaya: "Bejaia",      longitude:  5.0667, latitude: 36.7500, population: 0.90, unemployment:  9.5 },
+      { wilaya: "Setif",       longitude:  5.4000, latitude: 36.1900, population: 1.00, unemployment: 12.0 },
+      { wilaya: "Ghardaia",    longitude:  3.6736, latitude: 32.4902, population: 0.45, unemployment:  8.5 }
+    ];
+
+    // =========================================================
+    // 3. GLOBAL VARIABLES AND HTML ELEMENTS
+    // =========================================================
+
+    let selectedWilaya = null;
+    let currentMetric = "population";
+
+    const metricSelect = document.getElementById("metricSelect");
+    const chartTitle = document.getElementById("chartTitle");
+    const selectionInfo = document.getElementById("selectionInfo");
+
+    // =========================================================
+    // 4. CREATE THE ARCGIS MAP
+    // =========================================================
+
+    const graphicsLayer = new GraphicsLayer({
+      title: "Algerian wilayas"
+    });
+
+    const map = new EsriMap({
+      basemap: "streets-vector",
+      layers: [graphicsLayer]
+    });
+
+    const view = new MapView({
+      container: "viewDiv",
+      map: map,
+      center: [3, 35.5],
+      zoom: 4.7
+    });
+
+    // Keep a reference to each marker to update its appearance.
+    const graphicByWilaya = new Map();
+
+    function createMarkerSymbol(isSelected) {
+      return new SimpleMarkerSymbol({
+        style: "circle",
+        color: isSelected ? "#e07a3f" : "#2676b8",
+        size: isSelected ? 15 : 10,
+        outline: {
+          color: "#ffffff",
+          width: 1.5
+        }
+      });
+    }
+
+    // Create one point graphic for every wilaya.
+    data.forEach(function (d) {
+      const point = new Point({
+        longitude: d.longitude,
+        latitude: d.latitude
+      });
+
+      const marker = new Graphic({
+        geometry: point,
+        symbol: createMarkerSymbol(false),
+        attributes: {
+          wilaya: d.wilaya,
+          population: d.population,
+          unemployment: d.unemployment
+        },
+        popupTemplate: {
+          title: "{wilaya}",
+          content:
+            "Population: {population} million<br>" +
+            "Unemployment: {unemployment}%"
+        }
+      });
+
+      graphicsLayer.add(marker);
+      graphicByWilaya.set(d.wilaya, marker);
+    });
+
+    // =========================================================
+    // 5. CREATE THE D3.JS BAR CHART
+    // =========================================================
+
+    const width = 650;
+    const height = 440;
+
+    const margin = {
+      top: 35,
+      right: 25,
+      bottom: 105,
+      left: 65
+    };
+
+    const innerWidth = width - margin.left - margin.right;
+    const innerHeight = height - margin.top - margin.bottom;
+
+    const svg = d3.select("#chart")
+      .append("svg")
+      .attr("viewBox", `0 0 ${width} ${height}`)
+      .attr("role", "img")
+      .attr("aria-label", "Comparison of indicators by wilaya");
+
+    const chartGroup = svg.append("g")
+      .attr("transform", `translate(${margin.left},${margin.top})`);
+
+    // X scale: wilaya names.
+    const xScale = d3.scaleBand()
+      .domain(data.map(d => d.wilaya))
+      .range([0, innerWidth])
+      .padding(0.22);
+
+    // Y scale: numerical indicator values.
+    const yScale = d3.scaleLinear()
+      .range([innerHeight, 0]);
+
+    const xAxisGroup = chartGroup.append("g")
+      .attr("class", "axis")
+      .attr("transform", `translate(0,${innerHeight})`);
+
+    const yAxisGroup = chartGroup.append("g")
+      .attr("class", "axis");
+
+    const yAxisLabel = chartGroup.append("text")
+      .attr("class", "axis-label")
+      .attr("transform", "rotate(-90)")
+      .attr("x", -innerHeight / 2)
+      .attr("y", -48)
+      .attr("text-anchor", "middle");
+
+    // Create one bar for each wilaya.
+    const bars = chartGroup.selectAll(".bar")
+      .data(data)
+      .join("rect")
+      .attr("class", "bar")
+      .attr("x", d => xScale(d.wilaya))
+      .attr("width", xScale.bandwidth())
+      .attr("rx", 3)
+      .on("click", async function (event, d) {
+        selectWilaya(d.wilaya);
+
+        // Clicking a bar zooms the map to the selected wilaya.
+        await view.goTo({
+          center: [d.longitude, d.latitude],
+          zoom: 7
+        });
+      });
+
+    // =========================================================
+    // 6. UPDATE THE CHART WHEN THE INDICATOR CHANGES
+    // =========================================================
+
+    function getMetricValue(d) {
+      return d[currentMetric];
+    }
+
+    function updateChart() {
+      const isPopulation = currentMetric === "population";
+
+      chartTitle.textContent = isPopulation
+        ? "Population by wilaya"
+        : "Unemployment by wilaya";
+
+      yAxisLabel.text(
+        isPopulation ? "Population (millions)" : "Unemployment (%)"
+      );
+
+      yScale
+        .domain([0, d3.max(data, getMetricValue) * 1.12])
+        .nice();
+
+      xAxisGroup.call(d3.axisBottom(xScale));
+
+      xAxisGroup.selectAll("text")
+        .attr("transform", "rotate(-40)")
+        .style("text-anchor", "end")
+        .attr("dx", "-0.6em")
+        .attr("dy", "0.2em");
+
+      yAxisGroup.call(d3.axisLeft(yScale).ticks(6));
+
+      bars
+        .transition()
+        .duration(450)
+        .attr("y", d => yScale(getMetricValue(d)))
+        .attr("height", d => innerHeight - yScale(getMetricValue(d)))
+        .attr("title", d =>
+          `${d.wilaya}: ${getMetricValue(d)}${isPopulation ? " million" : "%"}`
+        );
+
+      updateSelection();
+    }
+
+    // Listen for changes in the dropdown list.
+    metricSelect.addEventListener("change", function (event) {
+      currentMetric = event.target.value;
+      updateChart();
+    });
+
+    // =========================================================
+    // 7. SYNCHRONIZE THE MAP AND THE CHART
+    // =========================================================
+
+    function selectWilaya(wilayaName) {
+      selectedWilaya = wilayaName;
+      updateSelection();
+    }
+
+    function updateSelection() {
+      // Highlight the selected bar in the D3 chart.
+      bars.classed("selected", d => d.wilaya === selectedWilaya);
+
+      // Highlight the selected point on the ArcGIS map.
+      data.forEach(function (d) {
+        const marker = graphicByWilaya.get(d.wilaya);
+
+        if (marker) {
+          marker.symbol = createMarkerSymbol(d.wilaya === selectedWilaya);
+        }
+      });
+
+      selectionInfo.textContent = selectedWilaya
+        ? "Selected wilaya: " + selectedWilaya
+        : "Selected wilaya: none";
+    }
+
+    // Clicking a map marker highlights the corresponding chart bar.
+    view.on("click", async function (event) {
+      const hit = await view.hitTest(event);
+
+      const result = hit.results.find(function (item) {
+        return item.graphic && item.graphic.layer === graphicsLayer;
+      });
+
+      if (result) {
+        const wilayaName = result.graphic.attributes.wilaya;
+        selectWilaya(wilayaName);
+      }
+    });
+
+    // =========================================================
+    // 8. INITIALIZE THE APPLICATION
+    // =========================================================
+
+    updateChart();
+
+    view.when(function () {
+      console.log("ArcGIS map is ready.");
+      console.log("Number of wilayas loaded:", data.length);
+    });
+  </script>
+</body>
+</html>
