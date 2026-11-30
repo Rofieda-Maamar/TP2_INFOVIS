@@ -110,6 +110,79 @@
       height: 540px;
     }
 
+    /* Task 6: bar chart inside the ArcGIS popup (tooltip). */
+    .popup-chart {
+      width: 340px;
+      max-width: 100%;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    .popup-values {
+      margin: 0 0 6px;
+      color: #344054;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .popup-chart svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .pc-title {
+      fill: #173b5e;
+      font-size: 12px;
+      font-weight: bold;
+      text-anchor: middle;
+    }
+
+    .pc-axis-label {
+      fill: #344054;
+      font-size: 10px;
+      font-weight: bold;
+      text-anchor: middle;
+    }
+
+    .pc-name {
+      fill: #475467;
+      font-size: 9px;
+    }
+
+    .pc-value {
+      fill: #1d2939;
+      font-size: 9px;
+      font-weight: bold;
+      text-anchor: middle;
+    }
+
+    .pc-bar {
+      stroke: transparent;
+      stroke-width: 0;
+    }
+
+    .pc-bar.selected {
+      stroke: #111111;
+      stroke-width: 2.5px;
+    }
+
+    .popup-hint {
+      margin: 2px 0 0;
+      color: #667085;
+      font-size: 10px;
+    }
+
+    .fisheye-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      color: #344054;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
     #chart {
       padding: 4px 12px 0;
     }
@@ -283,7 +356,8 @@
     <section class="panel">
       <div class="panel-heading">
         <h2>Interactive map</h2>
-        <p>Click a marker to select a wilaya.</p>
+        <p>Click a marker to select a wilaya: the tooltip shows its population and
+           unemployment in a two-bar chart.</p>
       </div>
       <div id="viewDiv"></div>
       <p class="selection-info map-info">Selected wilaya: none</p>
@@ -367,6 +441,7 @@
     // =========================================================
 
     let selectedWilaya = null;
+    let activePopupChart = null;     // chart currently shown in the popup
     let currentMetric = "population";
 
     const metricSelect = document.getElementById("metricSelect");
@@ -426,9 +501,11 @@
         },
         popupTemplate: {
           title: "{wilaya}",
-          content:
-            "Population: {population} million<br>" +
-            "Unemployment: {unemployment}%"
+          // Content built with D3: values + bar chart (see createPopupChart).
+          content: function (feature) {
+            activePopupChart = createPopupChart(feature.graphic.attributes.wilaya);
+            return activePopupChart.element;
+          }
         }
       });
 
@@ -666,6 +743,131 @@
       .text(d => `${d.wilaya} (${d.population} M)`);  // refreshed in updatePie()
 
     // =========================================================
+    // 5c. TWO-BAR CHART INSIDE THE MAP TOOLTIP
+    // Each selected wilaya is shown with exactly two bars:
+    // population (millions) and unemployment (%).
+    // Separate y scales are used because the indicators have
+    // different units and should not be compared on one scale.
+    // =========================================================
+
+    function createPopupChart(wilayaName) {
+      const w = data.find(item => item.wilaya === wilayaName);
+
+      const element = document.createElement("div");
+      element.className = "popup-chart";
+
+      const values = document.createElement("p");
+      values.className = "popup-values";
+      values.innerHTML =
+        `<b>Population:</b> ${w.population} million<br>` +
+        `<b>Unemployment:</b> ${w.unemployment}%`;
+      element.appendChild(values);
+
+      const W = 340, H = 225;
+      const m = { top: 32, right: 43, bottom: 48, left: 43 };
+      const iw = W - m.left - m.right;
+      const ih = H - m.top - m.bottom;
+
+      const svg = d3.select(element).append("svg")
+        .attr("viewBox", `0 0 ${W} ${H}`)
+        .attr("role", "img")
+        .attr("aria-label", `Population and unemployment in ${wilayaName}`);
+
+      const g = svg.append("g")
+        .attr("transform", `translate(${m.left},${m.top})`);
+
+      const indicators = [
+        { name: "Population", value: w.population, unit: "million", color: color(wilayaName), axis: "population" },
+        { name: "Unemployment", value: w.unemployment, unit: "%", color: color(wilayaName), axis: "unemployment" }
+      ];
+
+      const x = d3.scaleBand()
+        .domain(indicators.map(d => d.name))
+        .range([0, iw])
+        .padding(0.38);
+
+      // Separate scales keep each bar meaningful despite different units.
+      const yPopulation = d3.scaleLinear()
+        .domain([0, w.population * 1.2 || 1])
+        .nice()
+        .range([ih, 0]);
+
+      const yUnemployment = d3.scaleLinear()
+        .domain([0, w.unemployment * 1.2 || 1])
+        .nice()
+        .range([ih, 0]);
+
+      g.append("g")
+        .attr("class", "axis")
+        .call(d3.axisLeft(yPopulation).ticks(4));
+
+      g.append("g")
+        .attr("class", "axis")
+        .attr("transform", `translate(${iw},0)`)
+        .call(d3.axisRight(yUnemployment).ticks(4));
+
+      g.append("text")
+        .attr("class", "pc-axis-label")
+        .attr("transform", "rotate(-90)")
+        .attr("x", -ih / 2)
+        .attr("y", -32)
+        .text("Population (millions)");
+
+      g.append("text")
+        .attr("class", "pc-axis-label")
+        .attr("transform", "rotate(90)")
+        .attr("x", ih / 2)
+        .attr("y", -iw - 31)
+        .text("Unemployment (%)");
+
+      g.append("g")
+        .attr("class", "axis")
+        .attr("transform", `translate(0,${ih})`)
+        .call(d3.axisBottom(x));
+
+      g.selectAll(".pc-bar")
+        .data(indicators)
+        .join("rect")
+        .attr("class", "pc-bar")
+        .attr("x", d => x(d.name))
+        .attr("width", x.bandwidth())
+        .attr("y", d => d.axis === "population"
+          ? yPopulation(d.value)
+          : yUnemployment(d.value))
+        .attr("height", d => ih - (d.axis === "population"
+          ? yPopulation(d.value)
+          : yUnemployment(d.value)))
+        .attr("rx", 3)
+        .attr("fill", d => d.color)
+        .attr("opacity", d => d.axis === "population" ? 1 : 0.72)
+        .append("title")
+        .text(d => `${d.name}: ${d.value} ${d.unit}`);
+
+      g.selectAll(".pc-value")
+        .data(indicators)
+        .join("text")
+        .attr("class", "pc-value")
+        .attr("x", d => x(d.name) + x.bandwidth() / 2)
+        .attr("y", d => (d.axis === "population"
+          ? yPopulation(d.value)
+          : yUnemployment(d.value)) - 6)
+        .text(d => `${d.value} ${d.unit}`);
+
+      return { element, update: function () {} };
+    }
+
+    // Open the tooltip of a wilaya on the map.
+    function openWilayaPopup(wilayaName) {
+      const marker = graphicByWilaya.get(wilayaName);
+      if (!marker || !view.ready) return;
+      const options = { features: [marker], location: marker.geometry };
+      const result = view.openPopup
+        ? view.openPopup(options)
+        : view.popup.open(options);
+      if (result && result.catch) result.catch(function () {});
+    }
+
+    // =========================================================
     // 6. UPDATE THE CHART WHEN THE INDICATOR CHANGES
     // =========================================================
 
@@ -723,6 +925,9 @@
 
       updatePie();
       updateSelection();
+
+      // Keep the chart of the open tooltip in sync with the dropdown.
+      if (activePopupChart) activePopupChart.update();
     }
 
     // Listen for changes in the dropdown list.
@@ -748,6 +953,7 @@
     function selectWilaya(wilayaName, zoom = false) {
       selectedWilaya = wilayaName;
       updateSelection();
+      openWilayaPopup(wilayaName);      // tooltip with values + bar chart
       if (zoom) zoomToWilaya(wilayaName);
     }
 
