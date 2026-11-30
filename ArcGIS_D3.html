@@ -120,18 +120,21 @@
       height: auto;
     }
 
+    /* The fill color comes from D3 (color scale), not from CSS. */
     .bar {
-      fill: #4c91c6;
       cursor: pointer;
-      transition: fill 150ms ease;
+      stroke: transparent;
+      stroke-width: 0;
+      transition: opacity 150ms ease;
     }
 
     .bar:hover {
-      fill: #236b9a;
+      opacity: 0.8;
     }
 
     .bar.selected {
-      fill: #e07a3f;
+      stroke: #111111;
+      stroke-width: 3px;
     }
 
     .axis path,
@@ -268,6 +271,18 @@
     ];
 
     // =========================================================
+    // 2b. COLOR SCALE (Task 2)
+    // One color per wilaya, shared by the map, the bars and
+    // (later) the pie chart. schemeTableau10 has exactly 10 colors,
+    // enough for the 10 wilayas. If you add more, use a bigger palette,
+    // e.g. d3.quantize(d3.interpolateRainbow, data.length).
+    // =========================================================
+
+    const color = d3.scaleOrdinal()
+      .domain(data.map(d => d.wilaya))
+      .range(d3.schemeTableau10);
+
+    // =========================================================
     // 3. GLOBAL VARIABLES AND HTML ELEMENTS
     // =========================================================
 
@@ -301,14 +316,14 @@
     // Keep a reference to each marker to update its appearance.
     const graphicByWilaya = new Map();
 
-    function createMarkerSymbol(isSelected) {
+    function createMarkerSymbol(wilayaName, isSelected) {
       return new SimpleMarkerSymbol({
         style: "circle",
-        color: isSelected ? "#e07a3f" : "#2676b8",
-        size: isSelected ? 15 : 10,
+        color: color(wilayaName),          // same color as bar and pie slice
+        size: isSelected ? 18 : 11,
         outline: {
-          color: "#ffffff",
-          width: 1.5
+          color: isSelected ? "#111111" : "#ffffff",
+          width: isSelected ? 3.5 : 1.5
         }
       });
     }
@@ -322,7 +337,7 @@
 
       const marker = new Graphic({
         geometry: point,
-        symbol: createMarkerSymbol(false),
+        symbol: createMarkerSymbol(d.wilaya, false),
         attributes: {
           wilaya: d.wilaya,
           population: d.population,
@@ -398,6 +413,7 @@
       .attr("x", d => xScale(d.wilaya))
       .attr("width", xScale.bandwidth())
       .attr("rx", 3)
+      .attr("fill", d => color(d.wilaya))
       .on("click", async function (event, d) {
         selectWilaya(d.wilaya);
 
@@ -477,7 +493,7 @@
         const marker = graphicByWilaya.get(d.wilaya);
 
         if (marker) {
-          marker.symbol = createMarkerSymbol(d.wilaya === selectedWilaya);
+          marker.symbol = createMarkerSymbol(d.wilaya, d.wilaya === selectedWilaya);
         }
       });
 
