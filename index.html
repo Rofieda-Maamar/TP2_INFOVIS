@@ -402,6 +402,10 @@
         <h2>Interactive map</h2>
         <p>Click a marker to select a wilaya: the tooltip shows its population and
            unemployment in a two-bar chart.</p>
+        <label class="fisheye-toggle">
+          <input type="checkbox" id="fisheyeToggle" checked>
+          Fisheye lens (move the mouse over the map)
+        </label>
       </div>
       <div id="viewDiv"></div>
       <p class="selection-info map-info">Selected wilaya: none</p>
@@ -452,6 +456,7 @@
     import Graphic from "https://js.arcgis.com/5.2/@arcgis/core/Graphic.js";
     import Point from "https://js.arcgis.com/5.2/@arcgis/core/geometry/Point.js";
     import SimpleMarkerSymbol from "https://js.arcgis.com/5.2/@arcgis/core/symbols/SimpleMarkerSymbol.js";
+    import * as webMercatorUtils from "https://js.arcgis.com/5.2/@arcgis/core/geometry/support/webMercatorUtils.js";
 
     // D3.js was loaded above as a normal CDN script.
     const d3 = window.d3;
@@ -525,11 +530,15 @@
     // Keep a reference to each marker to update its appearance.
     const graphicByWilaya = new Map();
 
+    // Size factor given by the fisheye lens (1 = normal size).
+    const fisheyeScales = new Map();
+
     function createMarkerSymbol(wilayaName, isSelected) {
+      const k = fisheyeScales.get(wilayaName) || 1;
       return new SimpleMarkerSymbol({
         style: "circle",
         color: color(wilayaName),          // same color as bar and pie slice
-        size: isSelected ? 18 : 11,
+        size: (isSelected ? 18 : 11) * k,
         outline: {
           color: isSelected ? "#111111" : "#ffffff",
           width: isSelected ? 3.5 : 1.5
@@ -1143,6 +1152,74 @@
         const wilayaName = result.graphic.attributes.wilaya;
         selectWilaya(wilayaName);
       }
+    });
+
+    // =========================================================
+    // 7b. FISHEYE LENS ON THE MAP (Task 6)
+    // Focus + context applied to the markers: around the mouse the
+    // markers are spread apart and enlarged, far away they stay put.
+    // The distortion is computed in SCREEN pixels (Sarkar & Brown 1992):
+    //   k = k0 * (1 - exp(-d * k1)) / d * 0.75 + 0.25
+    //   new position = mouse + (dx, dy) * k ; marker size * k
+    // The basemap itself is not distorted, only the data layer.
+    // =========================================================
+
+    const fisheyeToggle = document.getElementById("fisheyeToggle");
+    const fisheyeRadius = 130;       // lens radius in pixels
+    const fisheyeDistortion = 3;     // magnification strength
+    const fisheyeK0 = Math.exp(fisheyeDistortion) / (Math.exp(fisheyeDistortion) - 1) * fisheyeRadius;
+    const fisheyeK1 = fisheyeDistortion / fisheyeRadius;
+
+    // Original (true) position of each marker, in Web Mercator.
+    const originalGeometry = new Map();
+    data.forEach(function (d) {
+      originalGeometry.set(d.wilaya, webMercatorUtils.geographicToWebMercator(
+        new Point({ longitude: d.longitude, latitude: d.latitude })
+      ));
+    });
+
+    function fisheyePoint(p, focus) {
+      const dx = p.x - focus.x;
+      const dy = p.y - focus.y;
+      const dd = Math.hypot(dx, dy);
+      if (!dd || dd >= fisheyeRadius) return { x: p.x, y: p.y, k: 1 };
+      const k = fisheyeK0 * (1 - Math.exp(-dd * fisheyeK1)) / dd * 0.75 + 0.25;
+      return { x: focus.x + dx * k, y: focus.y + dy * k, k: Math.min(k, 2.2) };
+    }
+
+    // focus = {x, y} in screen pixels, or null to restore the true layout.
+    function applyMapFisheye(focus) {
+      data.forEach(function (d) {
+        const marker = graphicByWilaya.get(d.wilaya);
+        const original = originalGeometry.get(d.wilaya);
+        if (!focus) {
+          marker.geometry = original;
+          fisheyeScales.delete(d.wilaya);
+        } else {
+          const screen = view.toScreen(original);
+          const f = fisheyePoint(screen, focus);
+          marker.geometry = view.toMap({ x: f.x, y: f.y });
+          fisheyeScales.set(d.wilaya, f.k);
+        }
+        marker.symbol = createMarkerSymbol(d.wilaya, d.wilaya === selectedWilaya);
+      });
+    }
+
+    let fisheyeFrame = null;
+    view.on("pointer-move", function (event) {
+      if (!fisheyeToggle.checked || !view.ready) return;
+      const focus = { x: event.x, y: event.y };
+      if (fisheyeFrame) cancelAnimationFrame(fisheyeFrame);
+      fisheyeFrame = requestAnimationFrame(function () { applyMapFisheye(focus); });
+    });
+
+    view.on("pointer-leave", function () {
+      if (fisheyeFrame) cancelAnimationFrame(fisheyeFrame);
+      applyMapFisheye(null);
+    });
+
+    fisheyeToggle.addEventListener("change", function () {
+      if (!fisheyeToggle.checked) applyMapFisheye(null);
     });
 
     // =========================================================
